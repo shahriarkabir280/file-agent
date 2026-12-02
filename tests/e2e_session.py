@@ -79,11 +79,11 @@ def run_session(settings) -> int:
     settings.workspace = ws
     agent, passed = Agent(settings), 0
     for i, (request, answer, ok) in enumerate(STEPS, 1):
-        shown, prompts, tools = [], [], []
+        shown, prompts, tools, calls = [], [], [], []
         t0 = time.time()
         try:
             reply = agent.chat(request, confirm=lambda q: prompts.append(q) or answer,
-                               on_tool=lambda n, a, r: (tools.append(n), shown.extend(tool_output_lines(n, r))))
+                               on_tool=lambda n, a, r: (tools.append(n), calls.append((n, a)), shown.extend(tool_output_lines(n, r))))
         except Exception as e:  # noqa: BLE001
             reply = f"AGENT EXCEPTION {e!r}"
         screen = "\n".join(shown + [reply])
@@ -95,6 +95,9 @@ def run_session(settings) -> int:
         print(f"  {'ok  ' if good else 'FAIL'} {i:2}. {request[:48]:48} {time.time() - t0:4.1f}s  {tools}")
         if not good:
             print(f"         reply: {reply[:220]!r}")
+            print(f"         calls: {calls}")
+            for line in shown[:12]:
+                print(f"         tool:  {line[:150]}")
     shutil.rmtree(base)
     return passed
 

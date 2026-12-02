@@ -59,6 +59,15 @@ Rules:
 - When a tool returns files, name them in your answer (if more than 30, name 30 and say how many more).
 - Keep answers short. After changing files, say exactly what changed."""
 
+# Words that show the user actually asked for a date or size filter. Small models
+# copy filters from earlier questions ("move all PDFs" after "delete PDFs before May"
+# became "move PDFs before May"), so a filter the request never mentions is sent back.
+DATE_WORDS = re.compile(r"\d|today|yesterday|week|month|year|\bdays?\b|ago|\bold|\bnew|recent|latest|since|"
+                        r"before|after|until|created|modified|dated?\b|jan|feb|mar|apr|may|jun|jul|aug|sep|"
+                        r"oct|nov|dec", re.IGNORECASE)
+SIZE_WORDS = re.compile(r"\d|\b[kmg]b\b|byte|big|large|small|huge|tiny|size|heavy|space", re.IGNORECASE)
+FILTER_TOOLS = {"search_files", "delete_matching", "move_matching"}
+
 ConfirmFn = Callable[[str], bool]
 ToolEventFn = Callable[[str, dict, str], None]
 
@@ -189,6 +198,7 @@ class Agent:
 
     def _loop(self, confirm: ConfirmFn, on_tool: ToolEventFn | None) -> str:
         seen_calls: dict[str, int] = {}  # small models sometimes repeat the same call forever
+        self._filter_warned: set[str] = set()
         recovered_calls, retried_bad_json, retried_meta = 0, False, False
         for _ in range(MAX_STEPS):
             self._fit_context()
@@ -256,10 +266,30 @@ class Agent:
         except json.JSONDecodeError:
             return None
 
+    def _unrequested_filters(self, name: str, args: dict) -> list[str]:
+        """Date/size filters the model added although the user's current request
+        never mentions a date or a size."""
+        if name not in FILTER_TOOLS:
+            return []
+        request = self.messages[self._turn_start]["content"]
+        extra = []
+        if str(args.get("date") or "").strip().lower() not in ("", "none", "null") and not DATE_WORDS.search(request):
+            extra.append(f"date={args['date']!r}")
+        for key in ("larger_than_mb", "smaller_than_mb"):
+            if args.get(key) not in (None, "", "null", "none") and not SIZE_WORDS.search(request):
+                extra.append(f"{key}={args[key]!r}")
+        return extra
+
     def _run_tool(self, name: str, raw_args, confirm: ConfirmFn) -> str:
         args = self._parse_args(raw_args)
         if args is None:
             return f"Error: arguments for {name} were not valid JSON."
+
+        extra = self._unrequested_filters(name, args)
+        if extra and name not in self._filter_warned:
+            self._filter_warned.add(name)  # warn once; if the model insists, let it through
+            return (f"Error: the user's request doesn't mention {' or '.join(extra)}. "
+                    f"Call {name} again WITHOUT those filters, unless the user really asked for them.")
 
         question = self.tools.needs_confirmation(name, args)
         if question and not confirm(question):

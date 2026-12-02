@@ -172,6 +172,32 @@ def main():
     tool_msgs = [m["content"] for m in a.messages if m["role"] == "tool"]
     check("old tool results blanked, previous kept", tool_msgs[0] == OLD_RESULT and tool_msgs[1] != OLD_RESULT, tool_msgs)
 
+    # filters copied from an earlier question are sent back (step 22 of the user's session)
+    for n in ("a.pdf", "b.pdf"):
+        (ws / n).write_text("x")
+    a = make_agent(ws, call("move_matching", {"pattern": "*.pdf", "destination": "P", "date": "before 2026-05-01"}, id="m1"),
+                   call("move_matching", {"pattern": "*.pdf", "destination": "P"}, id="m2"), reply("Moved."))
+    a.chat("Move all PDF files into a folder called P", confirm=lambda q: True)
+    tool_msgs = [m["content"] for m in a.messages if m["role"] == "tool"]
+    check("unrequested date filter sent back", "doesn't mention date='before 2026-05-01'" in tool_msgs[0], tool_msgs)
+    check("retry without filter moves all", (ws / "P/a.pdf").exists() and (ws / "P/b.pdf").exists())
+
+    (ws / "c.pdf").write_text("x"); set_old = (ws / "c.pdf")
+    a = make_agent(ws, call("search_files", {"pattern": "*.pdf", "date": "before 2026-05-01"}), reply("ok"))
+    a.chat("Find pdf files modified before 2026-05-01")
+    check("requested date filter allowed", a.messages[-2]["content"].startswith("Found"), a.messages[-2]["content"][:80])
+
+    a = make_agent(ws, call("search_files", {"pattern": "*", "larger_than_mb": 1}), reply("ok"))
+    a.chat("List files bigger than 1 MB")
+    check("requested size filter allowed", a.messages[-2]["content"].startswith("Found"))
+
+    a = make_agent(ws, call("search_files", {"pattern": "*.pdf", "larger_than_mb": 1}, id="s1"),
+                   call("search_files", {"pattern": "*.pdf", "larger_than_mb": 1}, id="s2"), reply("ok"))
+    a.chat("Find all PDF files")
+    tool_msgs = [m["content"] for m in a.messages if m["role"] == "tool"]
+    check("warned once, then allowed if the model insists", "doesn't mention" in tool_msgs[0]
+          and tool_msgs[1].startswith("Found"), tool_msgs)
+
     # context window: long history must be trimmed, never the system prompt or current turn
     from agent import REPLY_RESERVE_TOKENS, _tokens
     from tools import TOOL_SCHEMAS
