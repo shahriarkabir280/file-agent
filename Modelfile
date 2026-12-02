@@ -1,0 +1,51 @@
+# llama3.1:8b tuned for the file agent:
+#  - num_ctx 8192: Ollama's default 4096 is smaller than tools + a file list,
+#    and Ollama silently drops the start of an over-long prompt.
+#  - Tools go in the SYSTEM message. The stock template injects them into the
+#    newest user message only, so (1) all ~2000 tool tokens are re-read on every
+#    question (no prompt caching, ~17s each) and (2) the model stops seeing the
+#    tools after the first tool result.
+#
+# Create once:  ollama create file-agent-llama3.1 -f Modelfile
+FROM llama3.1:8b
+PARAMETER num_ctx 8192
+TEMPLATE """{{- if or .System .Tools }}<|start_header_id|>system<|end_header_id|>
+{{- if .Tools }}
+
+Cutting Knowledge Date: December 2023
+{{- end }}
+{{- if .System }}
+
+{{ .System }}
+{{- end }}
+{{- if .Tools }}
+
+You have access to the following functions. To call a function, respond ONLY with JSON in the format {"name": function name, "parameters": dictionary of argument name and its value}. Do not use variables. When you receive a function result, use it to answer the user's question.
+
+{{ range $.Tools }}
+{{- . }}
+{{ end }}
+{{- end }}<|eot_id|>
+{{- end }}
+{{- range $i, $_ := .Messages }}
+{{- $last := eq (len (slice $.Messages $i)) 1 }}
+{{- if eq .Role "user" }}<|start_header_id|>user<|end_header_id|>
+
+{{ .Content }}<|eot_id|>{{ if $last }}<|start_header_id|>assistant<|end_header_id|>
+
+{{ end }}
+{{- else if eq .Role "assistant" }}<|start_header_id|>assistant<|end_header_id|>
+{{- if .ToolCalls }}
+{{ range .ToolCalls }}
+{"name": "{{ .Function.Name }}", "parameters": {{ .Function.Arguments }}}{{ end }}
+{{- else }}
+
+{{ .Content }}
+{{- end }}{{ if not $last }}<|eot_id|>{{ end }}
+{{- else if eq .Role "tool" }}<|start_header_id|>ipython<|end_header_id|>
+
+{{ .Content }}<|eot_id|>{{ if $last }}<|start_header_id|>assistant<|end_header_id|>
+
+{{ end }}
+{{- end }}
+{{- end }}"""
