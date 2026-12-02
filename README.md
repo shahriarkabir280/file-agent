@@ -25,6 +25,14 @@ ollama serve                 # in another terminal, or open the Ollama app
 
 If it's slow (15 seconds or more per request), your Mac is probably short on memory. Close the browser or other heavy apps.
 
+### Web UI
+
+```bash
+.venv/bin/python web.py --workspace demo     # opens http://127.0.0.1:7860 in your browser
+```
+
+The page has a chat, collapsible entries showing what each tool actually did, **Approve/Deny** buttons for deletes, moves and overwrites, a file panel, and a box for switching folders. It only listens on 127.0.0.1, so other devices can't reach it. That matters because the page can delete files and has no login.
+
 Options:
 
 ```bash
@@ -96,6 +104,7 @@ Date filters take plain phrases and are worked out in code, never by the model: 
 ```bash
 .venv/bin/python tests/test_tools.py        # every tool + sandbox, no model needed (~1s)
 .venv/bin/python tests/test_agent_loop.py   # agent loop with a scripted fake model (~1s)
+.venv/bin/python tests/test_web.py          # web UI logic: live tool updates, approve/deny, errors (~3s)
 .venv/bin/python tests/e2e_agent.py         # real requests through Ollama, checks files on disk (~2-3 min)
 .venv/bin/python tests/e2e_session.py       # one long 23-step conversation on the demo folder (~3 min)
 .venv/bin/python tests/e2e_agent.py --runs 3 --only bulk   # repeat a subset to measure reliability
@@ -109,5 +118,6 @@ Date filters take plain phrases and are worked out in code, never by the model: 
 | `agent.py` | Model ↔ tools loop (no terminal I/O, so a web UI can reuse it) |
 | `config.py` | Provider / model / workspace settings |
 | `main.py` | Command-line chat |
+| `web.py` | Web UI (Gradio) |
 | `Modelfile` | Ollama model with a larger context window |
 | `tests/` | Tool, loop, and end-to-end tests |
