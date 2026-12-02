@@ -316,6 +316,28 @@ def main() -> None:
     check("no-dup delete: no prompt", t.needs_confirmation("delete_duplicates", {"path": "dups/sub"}) is None)
     shutil.rmtree(dd)
 
+    print("folder inside pattern")
+    (ws / "PQ/22nd Batch Questions").mkdir(parents=True); (ws / "PQ/Finals").mkdir()
+    (ws / "PQ/22nd Batch Questions/OS (Incourse + Finals).pdf").write_text("os")
+    (ws / "PQ/22nd Batch Questions/Algo (Incourse + Finals).pdf").write_text("algo")
+    (ws / "PQ/Finals/2019 - Final.pdf").write_text("f")
+    r = run("search_files", {"pattern": "PQ/22nd Batch Questions/*"})
+    check("folder in pattern moved to path", r.startswith("Found 2") and "Finals/2019" not in r, r)
+    check("trailing slash = everything in folder", run("search_files", {"pattern": "PQ/"}).startswith("Found 5"))
+    check("folder in pattern + path combined", run("search_files", {"path": "PQ", "pattern": "Finals/*.pdf"}).startswith("Found 1"))
+    r = run("search_files", {"pattern": "PQ/22nd Batch/*"})
+    check("missing folder lists what's there", "does not exist" in r and "22nd Batch Questions/" in r, r)
+    r = run("search_files", {"pattern": "PQ/22nd Batch Questions/OS/*"})
+    check("file-named-like-folder shows the real file", "OS (Incourse + Finals).pdf" in r, r)
+    check("glob in folder part explained", "folder in path" in run("search_files", {"pattern": "*/x.pdf"}))
+    check("file used as folder explained", "is a file" in run("search_files", {"pattern": "notes.txt/*"}))
+    check("missing folder: no permission prompt", t.needs_confirmation("delete_matching", {"pattern": "PQ/nope/*"}) is None)
+    q = t.needs_confirmation("delete_matching", {"pattern": "PQ/22nd Batch Questions/*"})
+    check("folder pattern preview lists its files", q and "2 file(s)" in q and "OS (Incourse" in q, str(q))
+    r = run("delete_matching", {"pattern": "PQ/22nd Batch Questions/*"})
+    check("delete files in folder, others kept", r.startswith("Moved 2") and (ws / "PQ/Finals/2019 - Final.pdf").exists(), r)
+    shutil.rmtree(ws / "PQ")
+
     print("sandbox")
     for path in ["../outside/secret.txt", "../../etc/passwd", "/etc/passwd", "~/.zshrc", "link_out/secret.txt",
                  "link_secret.txt", "docs/../../outside/secret.txt"]:

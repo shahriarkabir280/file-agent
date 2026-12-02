@@ -45,6 +45,8 @@ Rules:
   larger_than_mb / smaller_than_mb. Never compare dates or sizes yourself.
 - Only pass the filters the user asked for. Leave every other optional argument out.
 - For many files at once use delete_matching / move_matching, not one call per file.
+- To delete a whole folder, use delete with the folder's path. To work on files inside a folder,
+  put the folder in path and the file name pattern in pattern.
 - If a tool returns an error, explain it or try another approach.
 - If the user declines an action, do not retry it.
 - For greetings or general questions, just answer; don't call tools.

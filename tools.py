@@ -177,6 +177,19 @@ class FileTools:
                 continue
             yield p
 
+    def _not_a_folder(self, path: str, p: Path) -> str:
+        """Explain a bad folder path and show what IS there, so the model can
+        pick the right name (e.g. 'OS' is really the file 'OS (Finals).pdf')."""
+        if p.is_file():
+            return f"'{path}' is a file, not a folder. To delete it, use delete with path='{self._rel(p)}'."
+        parent = p.parent
+        while not parent.is_dir() and parent != self.root:
+            parent = parent.parent
+        names = sorted(e.name + ("/" if e.is_dir() else "") for e in parent.iterdir()
+                       if not e.name.startswith("."))[:25]
+        return (f"Folder '{path}' does not exist. '{self._rel(parent)}' contains: "
+                f"{', '.join(names) or 'nothing'}.")
+
     def _require_file(self, p: Path, path: str) -> None:
         if not p.exists():
             raise ToolError(f"'{path}' does not exist.")
@@ -263,9 +276,20 @@ class FileTools:
     def _find(self, pattern: str = "*", path: str = ".", date: str | None = None,
               date_field: str = "modified",
               larger_than_mb: float | None = None, smaller_than_mb: float | None = None) -> list[Path]:
+        # Models often put a folder into the pattern ("Past Questions/*"), but the
+        # pattern only matches file NAMES. Move the folder part into path.
+        pattern = (pattern or "*").strip()
+        if "/" in pattern and "," not in pattern:
+            folder, _, name = pattern.rpartition("/")
+            if any(c in folder for c in "*?["):
+                raise ToolError("pattern matches file names only; put the folder in path, "
+                                "e.g. path='Past Questions', pattern='*.pdf'.")
+            base = (path or ".").strip()
+            path = folder if base in ("", ".") else f"{base.rstrip('/')}/{folder}"
+            pattern = name or "*"
         d = self._resolve(path)
         if not d.is_dir():
-            raise ToolError(f"'{path}' is not a directory.")
+            raise ToolError(self._not_a_folder(path, d))
         if date_field not in ("modified", "created"):
             raise ToolError("date_field must be 'modified' or 'created'.")
         start, end = _parse_when(date)
@@ -762,7 +786,10 @@ class FileTools:
                                  + ["  " + line for line in self._describe_plan(plan, limit=25)])
             if name in ("delete_matching", "move_matching"):
                 filters = {k: v for k, v in a.items() if k != "destination"}
-                files = [self._rel(p) for p in self._bulk_files(**filters)]
+                try:
+                    files = [self._rel(p) for p in self._bulk_files(**filters)]
+                except ToolError:
+                    return None  # e.g. the folder doesn't exist: the call fails without changing anything
                 if not files:
                     return None  # nothing to do; the tool will say so
                 action = ("Delete (to trash)" if name == "delete_matching"
@@ -832,7 +859,8 @@ def _tool(name: str, description: str, properties: dict, required: list[str]) ->
 
 _PATH = {"type": "string", "description": "Path relative to the workspace root. Use '.' for the root."}
 _PATTERN = {"type": "string",
-            "description": "File name pattern: '*.pdf', 'invoice', '*.jpg, *.png', or '*' for all files."}
+            "description": "File NAME pattern: '*.pdf', 'invoice', '*.jpg, *.png', or '*' for all files. "
+                           "Put folders in path, not here (path='Past Questions', pattern='*')."}
 _FILTERS = {
     "date": {"type": "string", "description": "Optional date condition in the user's words, e.g. 'before 2026-05-01', "
              "'after 2026-05-01', 'this month', 'last 7 days', 'older than 30 days', '2026-11-01 to 2026-11-15'. "
@@ -881,7 +909,8 @@ TOOL_SCHEMAS = [
           ["path", "new_name"]),
     _tool("move", "Move a file or folder to another folder. If destination is an existing folder, moves into it.",
           {"source": _PATH, "destination": _PATH}, ["source", "destination"]),
-    _tool("delete", "Delete ONE file or folder by moving it to the trash.",
+    _tool("delete", "Delete ONE file, or ONE whole folder with everything inside it, by moving it to the trash. "
+          "Use this to delete a folder.",
           {"path": _PATH}, ["path"]),
     _tool("list_trash", "List what is in the trash (deleted items that can be restored).", {}, []),
     _tool("restore", "Bring a deleted file or folder back from the trash to where it was.",
